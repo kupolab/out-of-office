@@ -26,6 +26,8 @@ export class GameScene extends Phaser.Scene {
         this.isBossFloor = (this.floor === Constants.TOTAL_FLOORS);
         this.isEndless = data.endless || false;
         this.lastDamageSource = 'passive';
+        this.initialStaplerAmmo = data.staplerAmmo !== undefined ? data.staplerAmmo : Constants.STAPLER_START_AMMO;
+        this.avatar = data.avatar || 'player_0';
     }
 
     create() {
@@ -42,12 +44,19 @@ export class GameScene extends Phaser.Scene {
         this.deskGroup = this.physics.add.staticGroup();
         this.renderMap();
 
+        // Place decorations
+        this.placeDecorations();
+
         // Place elevator
         this.placeElevator();
 
         // Player
         const spawnPos = this.mapGen.tileToWorld(this.mapGen.spawnPoint.x, this.mapGen.spawnPoint.y);
-        this.player = new Player(this, spawnPos.x, spawnPos.y);
+        this.player = new Player(this, spawnPos.x, spawnPos.y, this.avatar);
+        // On boss floor, guarantee at least 5 ammo so the fight is winnable
+        this.player.staplerAmmo = this.isBossFloor
+            ? Math.max(this.initialStaplerAmmo, Constants.STAPLER_START_AMMO)
+            : this.initialStaplerAmmo;
         this.physics.add.collider(this.player.sprite, this.wallGroup);
         this.physics.add.collider(this.player.sprite, this.deskGroup);
 
@@ -78,11 +87,15 @@ export class GameScene extends Phaser.Scene {
         // Setup overlaps
         this.setupOverlaps();
 
-        // Quota
+        // Quota — capped to actual enemy count so the elevator is always reachable
         const quotaIdx = Math.min(this.floor - 1, Constants.FLOOR_QUOTAS.length - 1);
         this.quotaTarget = this.isBossFloor && !this.isEndless ? 0 : Constants.FLOOR_QUOTAS[quotaIdx];
         if (this.isEndless) {
             this.quotaTarget = Constants.FLOOR_QUOTAS[2] + (this.floor - 4) * 4;
+        }
+        const enemyCount = this.spawner.enemies.length;
+        if (enemyCount > 0 && this.quotaTarget > enemyCount) {
+            this.quotaTarget = enemyCount;
         }
 
         // Scoring timer
@@ -114,6 +127,11 @@ export class GameScene extends Phaser.Scene {
         // Interaction state
         this.nearDesk = null;
         this.nearVending = false;
+
+        // Stapler system
+        this.staplerKey = this.input.keyboard.addKey('SPACE');
+        this.staplerProjectiles = [];
+        this.enemiesDefeated = 0;
     }
 
     renderMap() {
@@ -161,6 +179,31 @@ export class GameScene extends Phaser.Scene {
                     vm.isVending = true;
                 }
             }
+        }
+    }
+
+    placeDecorations() {
+        // Plants (purely decorative, no collision)
+        for (const pos of this.mapGen.plantPositions) {
+            const wx = pos.x * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+            const wy = pos.y * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+            const plant = this.add.image(wx, wy, 'plant').setDepth(3);
+            // Gentle sway animation
+            this.tweens.add({
+                targets: plant,
+                angle: 3,
+                duration: 2000 + Math.random() * 1000,
+                yoyo: true,
+                repeat: -1,
+                ease: 'Sine.easeInOut',
+            });
+        }
+
+        // Watercoolers (decorative, no collision)
+        for (const pos of this.mapGen.watercoolerPositions) {
+            const wx = pos.x * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+            const wy = pos.y * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+            this.add.image(wx, wy, 'watercooler').setDepth(3);
         }
     }
 
@@ -318,6 +361,10 @@ export class GameScene extends Phaser.Scene {
                 this.player.heal(Constants.ADVIL_HEAL);
                 this.showPopup('FULL RESTORE', Palette.GREEN_HI);
                 break;
+            case PowerupType.STAPLER:
+                this.player.staplerAmmo += 5;
+                this.showPopup('+5 STAPLER AMMO', Palette.ORANGE);
+                break;
         }
 
         // Emit event for HUD
@@ -335,19 +382,136 @@ export class GameScene extends Phaser.Scene {
     }
 
     showPopup(text, color) {
-        const popup = this.add.text(this.player.x, this.player.y - 20, text, {
+        const popup = this.add.text(this.player.x, this.player.y - 24, text, {
             fontFamily: '"Press Start 2P"',
-            fontSize: '7px',
+            fontSize: '10px',
             color: color,
             stroke: Palette.DARK,
-            strokeThickness: 2,
+            strokeThickness: 4,
+        }).setOrigin(0.5).setDepth(25);
+
+        this.tweens.add({
+            targets: popup,
+            y: popup.y - 35,
+            alpha: 0,
+            duration: 2000,
+            ease: 'Cubic.easeIn',
+            onComplete: () => popup.destroy()
+        });
+    }
+
+    fireStapler() {
+        const now = this.time.now;
+        if (this.player.staplerAmmo <= 0) {
+            this.showPopup('NO AMMO', Palette.DIM);
+            return;
+        }
+        if (now - this.player.lastFireTime < Constants.STAPLER_COOLDOWN) return;
+
+        this.player.lastFireTime = now;
+        this.player.staplerAmmo--;
+
+        // Direction
+        let dx = this.player.facingX;
+        let dy = this.player.facingY;
+        if (dx === 0 && dy === 0) dy = 1;
+        // Normalize
+        const len = Math.sqrt(dx * dx + dy * dy);
+        dx /= len;
+        dy /= len;
+
+        const proj = this.physics.add.sprite(this.player.x, this.player.y, 'stapler_proj');
+        proj.setDepth(11);
+        proj.setVelocity(dx * Constants.STAPLER_SPEED, dy * Constants.STAPLER_SPEED);
+        // Rotate to face direction
+        proj.setRotation(Math.atan2(dy, dx));
+
+        // Collide with walls — destroy on hit
+        this.physics.add.collider(proj, this.wallGroup, () => {
+            this.destroyProjectile(proj);
+        });
+        this.physics.add.collider(proj, this.deskGroup, () => {
+            this.destroyProjectile(proj);
+        });
+
+        // Overlap with enemies
+        for (const enemy of this.spawner.enemies) {
+            if (enemy.sprite && enemy.sprite.active) {
+                this.physics.add.overlap(proj, enemy.sprite, () => {
+                    this.destroyEnemy(enemy);
+                    this.destroyProjectile(proj);
+                });
+            }
+        }
+
+        // Overlap with boss
+        if (this.boss && !this.boss.defeated) {
+            this.physics.add.overlap(proj, this.boss.sprite, () => {
+                this.boss.takeDamage(Constants.STAPLER_DAMAGE);
+                this.destroyProjectile(proj);
+                if (this.boss.defeated) {
+                    this.checkQuota();
+                }
+            });
+        }
+
+        this.staplerProjectiles.push(proj);
+
+        // Auto-destroy after lifetime
+        this.time.delayedCall(Constants.STAPLER_LIFETIME, () => {
+            this.destroyProjectile(proj);
+        });
+    }
+
+    destroyProjectile(proj) {
+        if (!proj.active) return;
+        proj.destroy();
+        const idx = this.staplerProjectiles.indexOf(proj);
+        if (idx !== -1) this.staplerProjectiles.splice(idx, 1);
+    }
+
+    destroyEnemy(enemy) {
+        if (!enemy.sprite || !enemy.sprite.active) return;
+
+        // Pop effect
+        this.showPopupAt(enemy.sprite.x, enemy.sprite.y, 'DEFEATED!', Palette.GREEN);
+
+        // Drop token (guaranteed from defeated enemies)
+        const token = this.lootSystem.spawnTokenAt(enemy.sprite.x, enemy.sprite.y);
+        this.physics.add.overlap(this.player.sprite, token, () => this.collectToken(token));
+
+        // On boss floor, defeated minions have a chance to drop stapler ammo
+        if (this.isBossFloor && Math.random() < 0.6) {
+            const ammo = this.lootSystem.spawnPowerupAt(enemy.sprite.x + 8, enemy.sprite.y, PowerupType.STAPLER);
+            this.physics.add.overlap(this.player.sprite, ammo, () => this.collectPickup(ammo));
+        }
+
+        // Count toward quota
+        enemy.proximityEntered = true;
+        this.enemiesEncountered++;
+        this.enemiesDefeated++;
+
+        // Remove from spawner
+        const idx = this.spawner.enemies.indexOf(enemy);
+        if (idx !== -1) this.spawner.enemies.splice(idx, 1);
+        enemy.destroy();
+    }
+
+    showPopupAt(x, y, text, color) {
+        const popup = this.add.text(x, y - 14, text, {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '10px',
+            color: color,
+            stroke: Palette.DARK,
+            strokeThickness: 4,
         }).setOrigin(0.5).setDepth(25);
 
         this.tweens.add({
             targets: popup,
             y: popup.y - 30,
             alpha: 0,
-            duration: 1200,
+            duration: 1800,
+            ease: 'Cubic.easeIn',
             onComplete: () => popup.destroy()
         });
     }
@@ -418,16 +582,18 @@ export class GameScene extends Phaser.Scene {
         if (Phaser.Input.Keyboard.JustDown(this.player.interactKey)) {
             if (this.nearDesk) {
                 const result = this.lootSystem.searchDesk(this.nearDesk);
-                this.showPopup(result.message, result.type === 'powerup' ? Palette.GREEN : Palette.DIM);
-
                 if (result.type === 'powerup') {
+                    // applyPowerup shows its own popup, so skip the desk message
                     this.applyPowerup(result.powerup);
                 } else if (result.type === 'trap') {
+                    this.showPopup(result.message, Palette.CAL_RED);
                     const dpos = this.mapGen.tileToWorld(this.nearDesk.x, this.nearDesk.y);
                     const enemy = this.spawner.spawnReplyAllAt(dpos.x, dpos.y);
                     this.physics.add.collider(enemy.sprite, this.wallGroup);
                     this.physics.add.collider(enemy.sprite, this.deskGroup);
                     this.setupEnemyOverlap(enemy);
+                } else {
+                    this.showPopup(result.message, Palette.WHITE);
                 }
                 this.interactPrompt.setVisible(false);
             } else if (this.nearVending) {
@@ -506,6 +672,8 @@ export class GameScene extends Phaser.Scene {
             enemiesEncountered: this.enemiesEncountered,
             endless: isEndless,
             victory: isVictory,
+            staplerAmmo: this.player.staplerAmmo,
+            avatar: this.avatar,
         });
     }
 
@@ -555,6 +723,11 @@ export class GameScene extends Phaser.Scene {
         // Quota
         this.checkQuota();
 
+        // Stapler
+        if (Phaser.Input.Keyboard.JustDown(this.staplerKey)) {
+            this.fireStapler();
+        }
+
         // Interaction
         this.checkInteraction();
 
@@ -571,6 +744,7 @@ export class GameScene extends Phaser.Scene {
                 enemiesEncountered: this.enemiesEncountered,
                 lastDamageSource: this.lastDamageSource,
                 victory: false,
+                avatar: this.avatar,
             });
         }
 
@@ -591,6 +765,7 @@ export class GameScene extends Phaser.Scene {
             headphonesRemaining: Math.max(0, this.player.headphonesUntil - time),
             oooRemaining: Math.max(0, this.player.oooUntil - time),
             dndRemaining: Math.max(0, this.player.dndUntil - time),
+            staplerAmmo: this.player.staplerAmmo,
         });
     }
 }

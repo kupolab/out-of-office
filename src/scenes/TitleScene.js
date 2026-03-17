@@ -1,6 +1,16 @@
 import { Palette, hexToNum } from '../utils/Palette.js';
 import { Constants } from '../utils/Constants.js';
 
+const AVATARS = [
+    { key: 'player_0', name: 'Classic Blue' },
+    { key: 'player_1', name: 'Pink Power' },
+    { key: 'player_2', name: 'Green Machine' },
+    { key: 'player_3', name: 'Purple Reign' },
+    { key: 'player_4', name: 'Sunset' },
+    { key: 'player_5', name: 'Red Carpet' },
+    { key: 'player_6', name: 'Ocean Breeze' },
+];
+
 export class TitleScene extends Phaser.Scene {
     constructor() {
         super('TitleScene');
@@ -9,6 +19,8 @@ export class TitleScene extends Phaser.Scene {
     create() {
         const cx = Constants.GAME_WIDTH / 2;
         const cy = Constants.GAME_HEIGHT / 2;
+
+        this.selectedAvatar = 0;
 
         // Background
         this.cameras.main.setBackgroundColor(hexToNum(Palette.DARK));
@@ -22,7 +34,7 @@ export class TitleScene extends Phaser.Scene {
         }
 
         // Title
-        this.add.text(cx, 120, 'OUT OF OFFICE', {
+        this.add.text(cx, 100, 'OUT OF OFFICE', {
             fontFamily: '"Press Start 2P"',
             fontSize: '28px',
             color: Palette.WHITE,
@@ -31,32 +43,70 @@ export class TitleScene extends Phaser.Scene {
         }).setOrigin(0.5);
 
         // Subtitle
-        this.add.text(cx, 165, 'A Dungeon Crawler for the Cubicle-Weary', {
+        this.add.text(cx, 145, 'A Dungeon Crawler for the Cubicle-Weary', {
             fontFamily: '"Press Start 2P"',
             fontSize: '8px',
             color: Palette.DIM,
         }).setOrigin(0.5);
 
-        this.add.text(cx, 185, 'Floor 1 of Infinite \u00b7 Escape Is Not An Option', {
+        this.add.text(cx, 165, 'Floor 1 of Infinite \u00b7 Escape Is Not An Option', {
             fontFamily: '"Press Start 2P"',
             fontSize: '7px',
             color: Palette.TEAL,
         }).setOrigin(0.5);
 
         // Bouncing calendar invite
-        this.calInvite = this.add.image(200, 300, 'calendar');
+        this.calInvite = this.add.image(200, 280, 'calendar');
         this.calVx = 80;
         this.calVy = 60;
 
         // Bobbing coffee
-        this.coffeeCup = this.add.image(600, 320, 'coffee');
-        this.coffeeBaseY = 320;
+        this.coffeeCup = this.add.image(600, 300, 'coffee');
+        this.coffeeBaseY = 300;
 
-        // Player preview
-        this.add.image(cx, 320, 'player');
+        // ---- Avatar Selection ----
+        this.add.text(cx, 230, 'CHOOSE YOUR AVATAR', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '8px',
+            color: Palette.TEAL,
+        }).setOrigin(0.5);
+
+        // Left arrow
+        this.arrowLeft = this.add.text(cx - 60, 290, '\u25C0', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '16px',
+            color: Palette.WHITE,
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        // Right arrow
+        this.arrowRight = this.add.text(cx + 60, 290, '\u25B6', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '16px',
+            color: Palette.WHITE,
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        // Avatar preview sprite
+        this.avatarPreview = this.add.image(cx, 290, AVATARS[0].key).setScale(2);
+
+        // Avatar name label
+        this.avatarName = this.add.text(cx, 325, AVATARS[0].name, {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '9px',
+            color: Palette.YELLOW,
+        }).setOrigin(0.5);
+
+        // Arrow click handlers
+        this.arrowLeft.on('pointerdown', () => this.switchAvatar(-1));
+        this.arrowRight.on('pointerdown', () => this.switchAvatar(1));
+
+        // Keyboard left/right to pick avatar
+        this.input.keyboard.on('keydown-LEFT', () => this.switchAvatar(-1));
+        this.input.keyboard.on('keydown-RIGHT', () => this.switchAvatar(1));
+        this.input.keyboard.on('keydown-A', () => this.switchAvatar(-1));
+        this.input.keyboard.on('keydown-D', () => this.switchAvatar(1));
 
         // Instructions
-        const startText = this.add.text(cx, 420, 'PRESS ENTER TO CLOCK IN', {
+        const startText = this.add.text(cx, 380, 'PRESS ENTER TO CLOCK IN', {
             fontFamily: '"Press Start 2P"',
             fontSize: '12px',
             color: Palette.GREEN,
@@ -72,7 +122,7 @@ export class TitleScene extends Phaser.Scene {
         });
 
         // Controls hint
-        this.add.text(cx, 460, 'WASD / Arrows to move  \u00b7  E to interact', {
+        this.add.text(cx, 415, 'WASD / Arrows to move  \u00b7  E to interact  \u00b7  Space to fire', {
             fontFamily: '"Press Start 2P"',
             fontSize: '7px',
             color: Palette.DIM,
@@ -80,7 +130,7 @@ export class TitleScene extends Phaser.Scene {
 
         // High score
         const highScore = localStorage.getItem(Constants.HIGH_SCORE_KEY) || 0;
-        this.add.text(cx, 500, `HIGH SCORE: ${highScore}`, {
+        this.add.text(cx, 460, `HIGH SCORE: ${highScore}`, {
             fontFamily: '"Press Start 2P"',
             fontSize: '9px',
             color: Palette.YELLOW,
@@ -93,9 +143,30 @@ export class TitleScene extends Phaser.Scene {
             color: Palette.DIM,
         }).setOrigin(0.5);
 
-        // Input
+        // Input — start game
         this.input.keyboard.on('keydown-ENTER', () => {
-            this.scene.start('GameScene', { floor: 1, score: 0, tokens: 0, coffeesConsumed: 0, enemiesEncountered: 0 });
+            const avatar = AVATARS[this.selectedAvatar].key;
+            this.scene.start('GameScene', {
+                floor: 1, score: 0, tokens: 0, coffeesConsumed: 0,
+                enemiesEncountered: 0, avatar,
+            });
+        });
+    }
+
+    switchAvatar(dir) {
+        this.selectedAvatar = (this.selectedAvatar + dir + AVATARS.length) % AVATARS.length;
+        const av = AVATARS[this.selectedAvatar];
+        this.avatarPreview.setTexture(av.key);
+        this.avatarName.setText(av.name);
+
+        // Quick pop animation
+        this.tweens.add({
+            targets: this.avatarPreview,
+            scaleX: 2.4,
+            scaleY: 2.4,
+            duration: 80,
+            yoyo: true,
+            ease: 'Quad.easeOut',
         });
     }
 

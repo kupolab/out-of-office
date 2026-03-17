@@ -1,15 +1,24 @@
 // Color palette — all hex values used throughout the game
 export const Palette = {
-    // Floor — warm grey-brown (carpet feel)
-    FLOOR_A: '#3d3832',
-    FLOOR_B: '#403b34',
-    FLOOR_HI: '#4a443c',
+    // Floor — warm carpet (cheerful office)
+    FLOOR_A: '#6b7280',
+    FLOOR_B: '#707888',
+    FLOOR_HI: '#8890a0',
 
-    // Walls — cool dark blue-grey (clear contrast with warm floors)
-    WALL_DARK: '#0e0e1a',
-    WALL_MID: '#181828',
-    WALL_TOP: '#2a2a44',
-    WALL_HI: '#4a4a6e',
+    // Walls — friendly purple-blue
+    WALL_DARK: '#2a2a50',
+    WALL_MID: '#3a3a70',
+    WALL_TOP: '#6060b8',
+    WALL_HI: '#9090dd',
+
+    // Decorations
+    PLANT_GREEN: '#4caf50',
+    PLANT_DARK: '#2e7d32',
+    PLANT_POT: '#8d6e63',
+    PLANT_POT_HI: '#a1887f',
+    WATER_BLUE: '#81d4fa',
+    WATER_BODY: '#b0bec5',
+    WATER_DARK: '#78909c',
 
     // Player
     SKIN: '#ffcc80',
@@ -43,14 +52,14 @@ export const Palette = {
     CUP_LID: '#bcaaa4',
     LIQUID: '#f4a820',
 
-    // Desk
-    DESK_1: '#4e342e',
-    DESK_2: '#5d4037',
-    DESK_HI: '#8d6e63',
+    // Desk — lighter, cooler grey so they stand out from floor
+    DESK_1: '#7a8d9e',
+    DESK_2: '#8ea0b0',
+    DESK_HI: '#b0c0cc',
     SCREEN: '#0a1628',
-    SCR_GLOW: '#0d2a52',
-    SCR_BRT: '#1565c0',
-    SCR_HI: '#42a5f5',
+    SCR_GLOW: '#1a3a68',
+    SCR_BRT: '#4499ff',
+    SCR_HI: '#88ccff',
 
     // EXIT sign
     EXIT_RED: '#c0001a',
@@ -63,8 +72,8 @@ export const Palette = {
     ORANGE: '#ff6d00',
     TEAL: '#1de9b6',
     WHITE: '#f5f5ff',
-    DIM: '#546e7a',
-    DARK: '#050510',
+    DIM: '#6e8898',
+    DARK: '#080818',
 };
 
 // Helper to convert hex to Phaser-friendly 0x number

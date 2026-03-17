@@ -1,9 +1,9 @@
 import { Constants } from '../utils/Constants.js';
 
 export class Player {
-    constructor(scene, x, y) {
+    constructor(scene, x, y, avatarKey) {
         this.scene = scene;
-        this.sprite = scene.physics.add.sprite(x, y, 'player');
+        this.sprite = scene.physics.add.sprite(x, y, avatarKey || 'player_0');
         this.sprite.setSize(12, 12);
         this.sprite.setOffset(3, 16);
         this.sprite.setDepth(10);
@@ -20,6 +20,12 @@ export class Player {
         this.headphonesUntil = 0;
         this.oooUntil = 0;
         this.dndUntil = 0;
+
+        // Stapler
+        this.staplerAmmo = Constants.STAPLER_START_AMMO;
+        this.lastFireTime = 0;
+        this.facingX = 0;
+        this.facingY = 1; // default facing down
 
         // Stats
         this.coffeesConsumed = 0;
@@ -70,6 +76,12 @@ export class Player {
             const norm = Math.SQRT1_2;
             vx *= norm;
             vy *= norm;
+        }
+
+        // Track facing direction
+        if (vx !== 0 || vy !== 0) {
+            this.facingX = vx > 0 ? 1 : vx < 0 ? -1 : 0;
+            this.facingY = vy > 0 ? 1 : vy < 0 ? -1 : 0;
         }
 
         this.sprite.setVelocity(vx * speed, vy * speed);

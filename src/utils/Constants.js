@@ -12,16 +12,16 @@ export const Constants = {
     ROOM_FILL_RATE: 0.6,
 
     // Player
-    PLAYER_SPEED: 160,
+    PLAYER_SPEED: 180,
     PLAYER_WIDTH: 18,
     PLAYER_HEIGHT: 28,
-    INVINCIBILITY_DURATION: 1200, // ms
+    INVINCIBILITY_DURATION: 1800, // ms
 
     // Enemies
-    CAL_WANDER_SPEED: 55,
-    CAL_CHASE_SPEED: 85,
-    CAL_AGGRO_RANGE: 200,
-    CAL_DAMAGE: 18,
+    CAL_WANDER_SPEED: 35,
+    CAL_CHASE_SPEED: 45,
+    CAL_AGGRO_RANGE: 90,
+    CAL_DAMAGE: 10,
 
     REPLY_SPEED: 130,
     REPLY_DAMAGE: 10,
@@ -33,9 +33,16 @@ export const Constants = {
 
     BOSS_DAMAGE: 25,
 
+    // Stapler
+    STAPLER_SPEED: 300,
+    STAPLER_DAMAGE: 50, // one-shots normal enemies
+    STAPLER_LIFETIME: 800, // ms before it disappears
+    STAPLER_COOLDOWN: 300, // ms between shots
+    STAPLER_START_AMMO: 10,
+
     // Sanity
     SANITY_MAX: 100,
-    SANITY_DRAIN_BASE: 1, // per second
+    SANITY_DRAIN_BASE: 0.5, // per second
     SANITY_DRAIN_INCREASE: 0.2, // per floor
     SANITY_LOW_THRESHOLD: 0.25,
 
@@ -44,7 +51,7 @@ export const Constants = {
     HEADPHONES_SPEED_BOOST: 60,
     HEADPHONES_DURATION: 6000,
     OOO_DURATION: 4000,
-    AGENDA_DURATION: 3000,
+    AGENDA_DURATION: 6000,
     DND_DURATION: 8000,
     ADVIL_HEAL: 100,
 
@@ -55,7 +62,7 @@ export const Constants = {
     DESK_INTERACT_RANGE: 32,
 
     // Floor quotas
-    FLOOR_QUOTAS: [8, 12, 16],
+    FLOOR_QUOTAS: [4, 6, 8],
     TOTAL_FLOORS: 4,
 
     // Scoring
@@ -68,7 +75,7 @@ export const Constants = {
     CAMERA_LERP: 0.1,
 
     // Transition
-    TRANSITION_DURATION: 1500,
+    TRANSITION_DURATION: 5000,
 
     // Tile types
     TILE_FLOOR: 0,

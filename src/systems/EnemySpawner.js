@@ -20,8 +20,8 @@ export class EnemySpawner {
             const rw = room.x2 - room.x1;
             const rh = room.y2 - room.y1;
 
-            // Calendar Invites on all floors
-            const calCount = 1 + Math.floor(Math.random() * 2);
+            // Calendar Invites on all floors (50% chance per room, max 1)
+            const calCount = Math.random() < 0.5 ? 1 : 0;
             for (let i = 0; i < calCount; i++) {
                 const tx = room.x1 + 1 + Math.floor(Math.random() * (rw - 1));
                 const ty = room.y1 + 1 + Math.floor(Math.random() * (rh - 1));
@@ -31,8 +31,8 @@ export class EnemySpawner {
                 }
             }
 
-            // Reply-All on floor 2+
-            if (floor >= 2 && Math.random() < 0.5) {
+            // Reply-All on floor 2+ (25% chance per room)
+            if (floor >= 2 && Math.random() < 0.25) {
                 const tx = room.x1 + 1 + Math.floor(Math.random() * (rw - 1));
                 const ty = room.y1 + 1 + Math.floor(Math.random() * (rh - 1));
                 if (this.mapGen.map[ty][tx] === Constants.TILE_FLOOR) {
