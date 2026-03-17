@@ -46,13 +46,16 @@ export class MandatoryFun {
             this.sprite.setTint(0xff4444);
         }
 
-        // Spawn timers
+        // Spawn timers — limited to max 4 minions alive at once
         this.spawnTimer -= delta;
         if (this.spawnTimer <= 0) {
-            const count = this.phase === 1 ? 2 : 3;
-            const interval = this.phase === 1 ? 8000 : 5000;
+            const count = this.phase === 1 ? 1 : 2;
+            const interval = this.phase === 1 ? 12000 : 8000;
             this.spawnTimer = interval;
-            this.scene.spawnBossMinions(count);
+            const activeMinions = this.scene.spawner.getActiveEnemies().length;
+            if (activeMinions < 4) {
+                this.scene.spawnBossMinions(Math.min(count, 4 - activeMinions));
+            }
         }
 
         // Phase 2 pulse

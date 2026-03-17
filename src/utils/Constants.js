@@ -38,7 +38,7 @@ export const Constants = {
     STAPLER_DAMAGE: 50, // one-shots normal enemies
     STAPLER_LIFETIME: 800, // ms before it disappears
     STAPLER_COOLDOWN: 300, // ms between shots
-    STAPLER_START_AMMO: 5,
+    STAPLER_START_AMMO: 10,
 
     // Sanity
     SANITY_MAX: 100,
@@ -75,7 +75,7 @@ export const Constants = {
     CAMERA_LERP: 0.1,
 
     // Transition
-    TRANSITION_DURATION: 3500,
+    TRANSITION_DURATION: 5000,
 
     // Tile types
     TILE_FLOOR: 0,

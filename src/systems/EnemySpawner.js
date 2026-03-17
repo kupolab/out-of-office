@@ -31,8 +31,8 @@ export class EnemySpawner {
                 }
             }
 
-            // Reply-All on floor 2+
-            if (floor >= 2 && Math.random() < 0.5) {
+            // Reply-All on floor 2+ (25% chance per room)
+            if (floor >= 2 && Math.random() < 0.25) {
                 const tx = room.x1 + 1 + Math.floor(Math.random() * (rw - 1));
                 const ty = room.y1 + 1 + Math.floor(Math.random() * (rh - 1));
                 if (this.mapGen.map[ty][tx] === Constants.TILE_FLOOR) {

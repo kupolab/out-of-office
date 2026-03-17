@@ -53,7 +53,10 @@ export class GameScene extends Phaser.Scene {
         // Player
         const spawnPos = this.mapGen.tileToWorld(this.mapGen.spawnPoint.x, this.mapGen.spawnPoint.y);
         this.player = new Player(this, spawnPos.x, spawnPos.y, this.avatar);
-        this.player.staplerAmmo = this.initialStaplerAmmo;
+        // On boss floor, guarantee at least 5 ammo so the fight is winnable
+        this.player.staplerAmmo = this.isBossFloor
+            ? Math.max(this.initialStaplerAmmo, Constants.STAPLER_START_AMMO)
+            : this.initialStaplerAmmo;
         this.physics.add.collider(this.player.sprite, this.wallGroup);
         this.physics.add.collider(this.player.sprite, this.deskGroup);
 
@@ -359,8 +362,8 @@ export class GameScene extends Phaser.Scene {
                 this.showPopup('FULL RESTORE', Palette.GREEN_HI);
                 break;
             case PowerupType.STAPLER:
-                this.player.staplerAmmo += 3;
-                this.showPopup('+3 STAPLER AMMO', Palette.ORANGE);
+                this.player.staplerAmmo += 5;
+                this.showPopup('+5 STAPLER AMMO', Palette.ORANGE);
                 break;
         }
 
@@ -476,6 +479,12 @@ export class GameScene extends Phaser.Scene {
         // Drop token (guaranteed from defeated enemies)
         const token = this.lootSystem.spawnTokenAt(enemy.sprite.x, enemy.sprite.y);
         this.physics.add.overlap(this.player.sprite, token, () => this.collectToken(token));
+
+        // On boss floor, defeated minions have a chance to drop stapler ammo
+        if (this.isBossFloor && Math.random() < 0.6) {
+            const ammo = this.lootSystem.spawnPowerupAt(enemy.sprite.x + 8, enemy.sprite.y, PowerupType.STAPLER);
+            this.physics.add.overlap(this.player.sprite, ammo, () => this.collectPickup(ammo));
+        }
 
         // Count toward quota
         enemy.proximityEntered = true;

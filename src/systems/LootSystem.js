@@ -60,12 +60,12 @@ const DESK_JUNK = [
 ];
 
 const DESK_LOOT_TABLE = [
-    { weight: 30, result: null },
-    { weight: 20, result: PowerupType.COFFEE },
-    { weight: 28, result: PowerupType.STAPLER },
+    { weight: 20, result: null },
+    { weight: 18, result: PowerupType.COFFEE },
+    { weight: 38, result: PowerupType.STAPLER },
     { weight: 12, result: 'uncommon', message: null },
     { weight: 7, result: 'rare', message: null },
-    { weight: 3, result: 'trap', message: "IT'S A REPLY-ALL!" },
+    { weight: 5, result: 'trap', message: "IT'S A REPLY-ALL!" },
 ];
 
 const UNCOMMON_POWERUPS = [PowerupType.HEADPHONES, PowerupType.DND];
