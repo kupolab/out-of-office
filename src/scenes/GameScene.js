@@ -1,0 +1,596 @@
+import { Constants } from '../utils/Constants.js';
+import { Palette, hexToNum } from '../utils/Palette.js';
+import { MapGenerator } from '../systems/MapGenerator.js';
+import { EnemySpawner } from '../systems/EnemySpawner.js';
+import { LootSystem, PowerupType } from '../systems/LootSystem.js';
+import { Player } from '../entities/Player.js';
+import { MandatoryFun } from '../entities/MandatoryFun.js';
+import { CalendarInvite } from '../entities/CalendarInvite.js';
+import { ReplyAllChain } from '../entities/ReplyAllChain.js';
+import { SynergyGuy } from '../entities/SynergyGuy.js';
+
+export class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+    }
+
+    init(data) {
+        this.floor = data.floor || 1;
+        this.score = data.score || 0;
+        this.tokenCount = data.tokens || 0;
+        this.coffeesConsumed = data.coffeesConsumed || 0;
+        this.enemiesEncountered = data.enemiesEncountered || 0;
+        this.vendingUses = 0;
+        this.enemyQuota = 0;
+        this.elevatorUnlocked = false;
+        this.isBossFloor = (this.floor === Constants.TOTAL_FLOORS);
+        this.isEndless = data.endless || false;
+        this.lastDamageSource = 'passive';
+    }
+
+    create() {
+        // World bounds
+        const worldW = Constants.MAP_COLS * Constants.TILE_SIZE;
+        const worldH = Constants.MAP_ROWS * Constants.TILE_SIZE;
+        this.physics.world.setBounds(0, 0, worldW, worldH);
+
+        // Generate map
+        this.mapGen = new MapGenerator(this.floor).generate();
+
+        // Render map
+        this.wallGroup = this.physics.add.staticGroup();
+        this.deskGroup = this.physics.add.staticGroup();
+        this.renderMap();
+
+        // Place elevator
+        this.placeElevator();
+
+        // Player
+        const spawnPos = this.mapGen.tileToWorld(this.mapGen.spawnPoint.x, this.mapGen.spawnPoint.y);
+        this.player = new Player(this, spawnPos.x, spawnPos.y);
+        this.physics.add.collider(this.player.sprite, this.wallGroup);
+        this.physics.add.collider(this.player.sprite, this.deskGroup);
+
+        // Camera
+        this.cameras.main.setBounds(0, 0, worldW, worldH);
+        this.cameras.main.startFollow(this.player.sprite, true, Constants.CAMERA_LERP, Constants.CAMERA_LERP);
+
+        // Enemy spawner
+        this.spawner = new EnemySpawner(this, this.floor, this.mapGen);
+
+        // Boss or normal enemies
+        this.boss = null;
+        if (this.isBossFloor && !this.isEndless) {
+            this.spawnBoss();
+        } else {
+            this.spawner.spawnInitial();
+            // Add wall collisions for enemies
+            for (const enemy of this.spawner.enemies) {
+                this.physics.add.collider(enemy.sprite, this.wallGroup);
+                this.physics.add.collider(enemy.sprite, this.deskGroup);
+            }
+        }
+
+        // Loot
+        this.lootSystem = new LootSystem(this, this.floor);
+        this.lootSystem.spawnInitialLoot(this.mapGen.lootSpawnPoints);
+
+        // Setup overlaps
+        this.setupOverlaps();
+
+        // Quota
+        const quotaIdx = Math.min(this.floor - 1, Constants.FLOOR_QUOTAS.length - 1);
+        this.quotaTarget = this.isBossFloor && !this.isEndless ? 0 : Constants.FLOOR_QUOTAS[quotaIdx];
+        if (this.isEndless) {
+            this.quotaTarget = Constants.FLOOR_QUOTAS[2] + (this.floor - 4) * 4;
+        }
+
+        // Scoring timer
+        this.scoreTimer = 0;
+
+        // Sanity drain
+        this.sanityDrainRate = Constants.SANITY_DRAIN_BASE + (this.floor - 1) * Constants.SANITY_DRAIN_INCREASE;
+
+        // Interaction prompt
+        this.interactPrompt = this.add.text(0, 0, '[E] Search', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '7px',
+            color: Palette.WHITE,
+            backgroundColor: 'rgba(0,0,0,0.7)',
+            padding: { x: 4, y: 2 },
+        }).setOrigin(0.5).setDepth(20).setVisible(false);
+
+        // Desk search result popup
+        this.searchPopup = null;
+
+        // Launch HUD
+        this.scene.launch('HUDScene', { gameScene: this });
+
+        // Low sanity effects
+        this.desatFilter = null;
+        this.vignette = null;
+        this.setupLowSanityEffects();
+
+        // Interaction state
+        this.nearDesk = null;
+        this.nearVending = false;
+    }
+
+    renderMap() {
+        for (let y = 0; y < this.mapGen.rows; y++) {
+            for (let x = 0; x < this.mapGen.cols; x++) {
+                const tile = this.mapGen.map[y][x];
+                const wx = x * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+                const wy = y * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+
+                if (tile === Constants.TILE_WALL) {
+                    const wall = this.add.image(wx, wy, 'wall');
+                    this.wallGroup.add(wall);
+                    wall.body.setSize(Constants.TILE_SIZE, Constants.TILE_SIZE);
+                    wall.body.setOffset(
+                        (wall.width - Constants.TILE_SIZE) / 2,
+                        (wall.height - Constants.TILE_SIZE) / 2
+                    );
+                } else if (tile === Constants.TILE_FLOOR || tile === Constants.TILE_ELEVATOR) {
+                    const key = (x + y) % 2 === 0 ? 'floor_a' : 'floor_b';
+                    this.add.image(wx, wy, key).setDepth(0);
+                } else if (tile === Constants.TILE_DESK) {
+                    // Floor under desk
+                    const key = (x + y) % 2 === 0 ? 'floor_a' : 'floor_b';
+                    this.add.image(wx, wy, key).setDepth(0);
+                    // Desk sprite
+                    const desk = this.physics.add.staticImage(wx, wy, 'desk');
+                    desk.setDepth(3);
+                    desk.body.setSize(Constants.TILE_SIZE, Constants.TILE_SIZE);
+                    desk.body.setOffset(
+                        (desk.width - Constants.TILE_SIZE) / 2,
+                        (desk.height - Constants.TILE_SIZE) / 2
+                    );
+                    this.deskGroup.add(desk);
+                } else if (tile === Constants.TILE_VENDING) {
+                    const key = (x + y) % 2 === 0 ? 'floor_a' : 'floor_b';
+                    this.add.image(wx, wy, key).setDepth(0);
+                    const vm = this.physics.add.staticImage(wx, wy, 'vending');
+                    vm.setDepth(3);
+                    vm.body.setSize(Constants.TILE_SIZE, Constants.TILE_SIZE);
+                    vm.body.setOffset(
+                        (vm.width - Constants.TILE_SIZE) / 2,
+                        (vm.height - Constants.TILE_SIZE) / 2
+                    );
+                    this.deskGroup.add(vm);
+                    vm.isVending = true;
+                }
+            }
+        }
+    }
+
+    placeElevator() {
+        const ep = this.mapGen.elevatorPos;
+        const wx = ep.x * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+        const wy = ep.y * Constants.TILE_SIZE + Constants.TILE_SIZE / 2;
+
+        this.elevatorSprite = this.physics.add.staticImage(wx, wy, 'elevator_locked');
+        this.elevatorSprite.setDepth(2);
+
+        // EXIT sign above
+        this.exitSign = this.add.image(wx, wy - 28, 'exitsign');
+        this.exitSign.setDepth(2);
+
+        // Add "EXIT" text on the sign
+        this.add.text(wx - 10, wy - 29, 'EXIT', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '6px',
+            color: Palette.EXIT_TXT,
+        }).setOrigin(0.5).setDepth(3);
+
+        this.add.text(wx + 16, wy - 29, '\u2192', {
+            fontSize: '10px',
+            color: Palette.EXIT_TXT,
+        }).setOrigin(0.5).setDepth(3);
+    }
+
+    spawnBoss() {
+        // Find largest room for boss
+        let bigRoom = this.mapGen.rooms[this.mapGen.rooms.length - 1];
+        for (const room of this.mapGen.rooms) {
+            const area = (room.x2 - room.x1) * (room.y2 - room.y1);
+            const bigArea = (bigRoom.x2 - bigRoom.x1) * (bigRoom.y2 - bigRoom.y1);
+            if (area > bigArea && room !== this.mapGen.rooms[0]) {
+                bigRoom = room;
+            }
+        }
+
+        const pos = this.mapGen.tileToWorld(bigRoom.cx, bigRoom.cy);
+        this.boss = new MandatoryFun(this, pos.x, pos.y);
+        this.physics.add.collider(this.boss.sprite, this.wallGroup);
+    }
+
+    spawnBossMinions(count) {
+        for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 60 + Math.random() * 40;
+            const x = this.boss.sprite.x + Math.cos(angle) * dist;
+            const y = this.boss.sprite.y + Math.sin(angle) * dist;
+            const enemy = this.spawner.spawnCalendarAt(x, y);
+            this.physics.add.collider(enemy.sprite, this.wallGroup);
+            this.physics.add.collider(enemy.sprite, this.deskGroup);
+            this.setupEnemyOverlap(enemy);
+        }
+    }
+
+    setupOverlaps() {
+        // Pickup overlaps
+        for (const pickup of this.lootSystem.pickups) {
+            this.physics.add.overlap(this.player.sprite, pickup, () => this.collectPickup(pickup));
+        }
+        for (const token of this.lootSystem.tokens) {
+            this.physics.add.overlap(this.player.sprite, token, () => this.collectToken(token));
+        }
+
+        // Enemy overlaps
+        for (const enemy of this.spawner.enemies) {
+            this.setupEnemyOverlap(enemy);
+        }
+
+        // Boss overlap
+        if (this.boss) {
+            this.physics.add.overlap(this.player.sprite, this.boss.sprite, () => {
+                if (this.player.takeDamage(Constants.BOSS_DAMAGE, this.time.now)) {
+                    this.lastDamageSource = 'boss';
+                }
+                // Player damages boss on contact when invincible just ended
+                this.boss.takeDamage(5);
+            });
+        }
+
+        // Elevator overlap
+        this.physics.add.overlap(this.player.sprite, this.elevatorSprite, () => {
+            if (this.elevatorUnlocked) {
+                this.goToNextFloor();
+            }
+        });
+    }
+
+    setupEnemyOverlap(enemy) {
+        this.physics.add.overlap(this.player.sprite, enemy.sprite, () => {
+            if (enemy instanceof CalendarInvite) {
+                if (this.player.takeDamage(Constants.CAL_DAMAGE, this.time.now)) {
+                    this.lastDamageSource = 'calendar';
+                    this.enemiesEncountered++;
+                }
+            } else if (enemy instanceof ReplyAllChain) {
+                if (this.player.takeDamage(Constants.REPLY_DAMAGE, this.time.now)) {
+                    this.lastDamageSource = 'replyall';
+                    this.enemiesEncountered++;
+                }
+            } else if (enemy instanceof SynergyGuy) {
+                if (this.player.takeDamage(Constants.SYNERGY_DAMAGE, this.time.now)) {
+                    this.lastDamageSource = 'synergy';
+                    this.player.applySlow(this.time.now);
+                    enemy.showSynergyPopup();
+                    this.enemiesEncountered++;
+                }
+            }
+        });
+    }
+
+    collectPickup(pickup) {
+        if (!pickup.active) return;
+
+        const type = pickup.powerupType;
+        this.applyPowerup(type);
+        pickup.destroy();
+
+        // Remove from array
+        const idx = this.lootSystem.pickups.indexOf(pickup);
+        if (idx !== -1) this.lootSystem.pickups.splice(idx, 1);
+    }
+
+    applyPowerup(type) {
+        const now = this.time.now;
+        switch (type) {
+            case PowerupType.COFFEE:
+                this.player.heal(Constants.COFFEE_HEAL);
+                this.coffeesConsumed++;
+                this.score += Constants.SCORE_COFFEE;
+                this.showPopup('+30 SANITY', Palette.GREEN);
+                break;
+            case PowerupType.HEADPHONES:
+                this.player.headphonesUntil = now + Constants.HEADPHONES_DURATION;
+                this.showPopup('HEADPHONES ON', Palette.TEAL);
+                break;
+            case PowerupType.OOO:
+                this.player.oooUntil = now + Constants.OOO_DURATION;
+                this.showPopup('OUT OF OFFICE', Palette.TEAL);
+                break;
+            case PowerupType.AGENDA:
+                this.spawner.stunAll(Constants.AGENDA_DURATION, now);
+                if (this.boss && !this.boss.defeated) {
+                    this.boss.takeDamage(20);
+                }
+                this.showPopup('AGENDA SET', Palette.YELLOW);
+                break;
+            case PowerupType.DND:
+                this.player.dndUntil = now + Constants.DND_DURATION;
+                this.showPopup('DO NOT DISTURB', Palette.ORANGE);
+                break;
+            case PowerupType.ADVIL:
+                this.player.heal(Constants.ADVIL_HEAL);
+                this.showPopup('FULL RESTORE', Palette.GREEN_HI);
+                break;
+        }
+
+        // Emit event for HUD
+        this.events.emit('powerupCollected', type);
+    }
+
+    collectToken(token) {
+        if (!token.active) return;
+        token.destroy();
+        this.tokenCount++;
+        this.score += Constants.SCORE_TOKEN;
+
+        const idx = this.lootSystem.tokens.indexOf(token);
+        if (idx !== -1) this.lootSystem.tokens.splice(idx, 1);
+    }
+
+    showPopup(text, color) {
+        const popup = this.add.text(this.player.x, this.player.y - 20, text, {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '7px',
+            color: color,
+            stroke: Palette.DARK,
+            strokeThickness: 2,
+        }).setOrigin(0.5).setDepth(25);
+
+        this.tweens.add({
+            targets: popup,
+            y: popup.y - 30,
+            alpha: 0,
+            duration: 1200,
+            onComplete: () => popup.destroy()
+        });
+    }
+
+    setupLowSanityEffects() {
+        // Vignette overlay
+        this.vignette = this.add.graphics().setDepth(100).setScrollFactor(0);
+        this.vignette.setVisible(false);
+    }
+
+    updateLowSanityEffects() {
+        const ratio = this.player.sanity / Constants.SANITY_MAX;
+        if (ratio < Constants.SANITY_LOW_THRESHOLD) {
+            this.vignette.setVisible(true);
+            this.vignette.clear();
+            const alpha = 0.3 + (1 - ratio / Constants.SANITY_LOW_THRESHOLD) * 0.4;
+            this.vignette.fillStyle(0x000000, alpha);
+            this.vignette.fillRect(0, 0, 80, Constants.GAME_HEIGHT);
+            this.vignette.fillRect(Constants.GAME_WIDTH - 80, 0, 80, Constants.GAME_HEIGHT);
+            this.vignette.fillRect(0, 0, Constants.GAME_WIDTH, 60);
+            this.vignette.fillRect(0, Constants.GAME_HEIGHT - 60, Constants.GAME_WIDTH, 60);
+            // Desaturate camera
+            this.cameras.main.setAlpha(0.7 + ratio * 1.2);
+        } else {
+            this.vignette.setVisible(false);
+            this.cameras.main.setAlpha(1);
+        }
+    }
+
+    checkInteraction() {
+        this.nearDesk = null;
+        this.nearVending = false;
+
+        // Check desks
+        for (const deskData of this.mapGen.deskPositions) {
+            const dpos = this.mapGen.tileToWorld(deskData.x, deskData.y);
+            const dx = this.player.x - dpos.x;
+            const dy = this.player.y - dpos.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < Constants.DESK_INTERACT_RANGE && !deskData.searched) {
+                this.nearDesk = deskData;
+                this.interactPrompt.setPosition(dpos.x, dpos.y - 24);
+                this.interactPrompt.setText('[E] Search');
+                this.interactPrompt.setVisible(true);
+                break;
+            }
+        }
+
+        // Check vending machine
+        if (!this.nearDesk && this.mapGen.vendingPos) {
+            const vpos = this.mapGen.tileToWorld(this.mapGen.vendingPos.x, this.mapGen.vendingPos.y);
+            const dx = this.player.x - vpos.x;
+            const dy = this.player.y - vpos.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < Constants.DESK_INTERACT_RANGE + 10 && this.vendingUses < Constants.VENDING_MAX_USES) {
+                this.nearVending = true;
+                this.interactPrompt.setPosition(vpos.x, vpos.y - 30);
+                this.interactPrompt.setText(`[E] Buy (${Constants.VENDING_COST} tokens)`);
+                this.interactPrompt.setVisible(true);
+            }
+        }
+
+        if (!this.nearDesk && !this.nearVending) {
+            this.interactPrompt.setVisible(false);
+        }
+
+        // Handle E press
+        if (Phaser.Input.Keyboard.JustDown(this.player.interactKey)) {
+            if (this.nearDesk) {
+                const result = this.lootSystem.searchDesk(this.nearDesk);
+                this.showPopup(result.message, result.type === 'powerup' ? Palette.GREEN : Palette.DIM);
+
+                if (result.type === 'powerup') {
+                    this.applyPowerup(result.powerup);
+                } else if (result.type === 'trap') {
+                    const dpos = this.mapGen.tileToWorld(this.nearDesk.x, this.nearDesk.y);
+                    const enemy = this.spawner.spawnReplyAllAt(dpos.x, dpos.y);
+                    this.physics.add.collider(enemy.sprite, this.wallGroup);
+                    this.physics.add.collider(enemy.sprite, this.deskGroup);
+                    this.setupEnemyOverlap(enemy);
+                }
+                this.interactPrompt.setVisible(false);
+            } else if (this.nearVending) {
+                const result = this.lootSystem.vendingMachine(this.tokenCount);
+                if (result.success) {
+                    this.tokenCount -= result.cost;
+                    this.vendingUses++;
+                    this.applyPowerup(result.powerup);
+                }
+                this.showPopup(result.message, result.success ? Palette.GREEN : Palette.ORANGE);
+            }
+        }
+    }
+
+    checkQuota() {
+        if (this.elevatorUnlocked) return;
+
+        if (this.isBossFloor && !this.isEndless) {
+            // Boss floor: unlock when boss defeated
+            if (this.boss && this.boss.defeated) {
+                this.unlockElevator();
+                // Boss defeat animation
+                this.tweens.add({
+                    targets: this.boss.sprite,
+                    alpha: 0,
+                    scaleX: 2,
+                    scaleY: 2,
+                    duration: 1000,
+                    onComplete: () => this.boss.destroy()
+                });
+            }
+            return;
+        }
+
+        // Count enemies that entered proximity and left, or were stunned
+        let count = 0;
+        for (const enemy of this.spawner.enemies) {
+            if (enemy.proximityEntered !== undefined && enemy.proximityEntered) {
+                count++;
+            }
+        }
+        // Also count enemies encountered via damage
+        count = Math.max(count, this.enemiesEncountered);
+        this.enemyQuota = count;
+
+        if (count >= this.quotaTarget) {
+            this.unlockElevator();
+        }
+    }
+
+    unlockElevator() {
+        if (this.elevatorUnlocked) return;
+        this.elevatorUnlocked = true;
+        this.elevatorSprite.setTexture('elevator_unlocked');
+        this.showPopup('ELEVATOR OPEN', Palette.GREEN);
+        this.events.emit('elevatorUnlocked');
+    }
+
+    goToNextFloor() {
+        this.score += Constants.SCORE_FLOOR_COMPLETE;
+
+        // Cleanup
+        this.spawner.destroyAll();
+        this.lootSystem.destroyAll();
+        this.scene.stop('HUDScene');
+
+        const nextFloor = this.floor + 1;
+        const isEndless = this.isEndless || this.floor >= Constants.TOTAL_FLOORS;
+        const isVictory = this.floor === Constants.TOTAL_FLOORS && !this.isEndless;
+
+        this.scene.start('TransitionScene', {
+            floor: nextFloor,
+            score: this.score,
+            tokens: this.tokenCount,
+            coffeesConsumed: this.coffeesConsumed,
+            enemiesEncountered: this.enemiesEncountered,
+            endless: isEndless,
+            victory: isVictory,
+        });
+    }
+
+    update(time, delta) {
+        const dt = delta / 1000;
+
+        // Player update
+        this.player.update(time, delta);
+
+        // Sanity drain
+        if (!this.player.isDNDActive(time)) {
+            this.player.sanity = Math.max(0, this.player.sanity - this.sanityDrainRate * dt);
+        }
+
+        // Scoring
+        this.scoreTimer += delta;
+        if (this.scoreTimer >= 1000) {
+            this.scoreTimer -= 1000;
+            const multiplier = this.floor * 1.5;
+            this.score += Math.floor(Constants.SCORE_PER_SECOND * multiplier);
+        }
+
+        // Enemies
+        this.spawner.update(time, delta, this.player.x, this.player.y);
+
+        // Token drops from defeated/dodged enemies (on proximity leave)
+        for (const enemy of this.spawner.enemies) {
+            if (enemy.proximityEntered && !enemy._tokenDropped) {
+                const dx = this.player.x - enemy.sprite.x;
+                const dy = this.player.y - enemy.sprite.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist > 250) {
+                    enemy._tokenDropped = true;
+                    if (Math.random() < Constants.TOKEN_DROP_RATE) {
+                        const token = this.lootSystem.spawnTokenAt(enemy.sprite.x, enemy.sprite.y);
+                        this.physics.add.overlap(this.player.sprite, token, () => this.collectToken(token));
+                    }
+                }
+            }
+        }
+
+        // Boss
+        if (this.boss && !this.boss.defeated) {
+            this.boss.update(time, delta, this.player.x, this.player.y);
+        }
+
+        // Quota
+        this.checkQuota();
+
+        // Interaction
+        this.checkInteraction();
+
+        // Low sanity effects
+        this.updateLowSanityEffects();
+
+        // Game over check
+        if (this.player.sanity <= 0) {
+            this.scene.stop('HUDScene');
+            this.scene.start('GameOverScene', {
+                score: this.score,
+                floor: this.floor,
+                coffeesConsumed: this.coffeesConsumed,
+                enemiesEncountered: this.enemiesEncountered,
+                lastDamageSource: this.lastDamageSource,
+                victory: false,
+            });
+        }
+
+        // Emit HUD data
+        this.events.emit('hudUpdate', {
+            sanity: this.player.sanity,
+            score: this.score,
+            floor: this.floor,
+            tokens: this.tokenCount,
+            quota: this.enemyQuota,
+            quotaTarget: this.quotaTarget,
+            elevatorUnlocked: this.elevatorUnlocked,
+            isBossFloor: this.isBossFloor,
+            bossHP: this.boss ? this.boss.hpPercent : null,
+            headphonesActive: this.player.isHeadphonesActive(time),
+            oooActive: this.player.isOOOActive(time),
+            dndActive: this.player.isDNDActive(time),
+            headphonesRemaining: Math.max(0, this.player.headphonesUntil - time),
+            oooRemaining: Math.max(0, this.player.oooUntil - time),
+            dndRemaining: Math.max(0, this.player.dndUntil - time),
+        });
+    }
+}

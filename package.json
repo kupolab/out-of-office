@@ -1,0 +1,9 @@
+{
+  "name": "out-of-office",
+  "version": "1.0.0",
+  "description": "A 2D dungeon crawler set in an office — built with Phaser 3",
+  "scripts": {
+    "start": "npx serve ."
+  },
+  "private": true
+}
