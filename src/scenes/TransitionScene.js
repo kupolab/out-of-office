@@ -7,6 +7,21 @@ const FLAVOR_TEXT = {
     4: "FINAL FLOOR. The Mandatory Fun begins.",
 };
 
+const TIPS = [
+    "TIP: Press E near a desk to search it for loot.",
+    "TIP: Press SPACE to fire your stapler at enemies.",
+    "TIP: Coffee restores 30 sanity. Don't skip it!",
+    "TIP: Headphones make you faster for a few seconds.",
+    "TIP: Out of Office makes you invincible briefly.",
+    "TIP: Agenda freezes all enemies on the floor.",
+    "TIP: Do Not Disturb stops your sanity from draining.",
+    "TIP: Defeat all enemies to unlock the elevator.",
+    "TIP: Spend tokens at the vending machine for powerups.",
+    "TIP: Defeated enemies always drop a token.",
+    "TIP: Watch your sanity bar — when it hits zero, you're done.",
+    "TIP: Advil fully restores your sanity. It's rare though.",
+];
+
 export class TransitionScene extends Phaser.Scene {
     constructor() {
         super('TransitionScene');
@@ -20,6 +35,8 @@ export class TransitionScene extends Phaser.Scene {
         this.enemiesEncountered = data.enemiesEncountered;
         this.endless = data.endless || false;
         this.isVictory = data.victory || false;
+        this.staplerAmmo = data.staplerAmmo !== undefined ? data.staplerAmmo : Constants.STAPLER_START_AMMO;
+        this.avatar = data.avatar || 'player_0';
     }
 
     create() {
@@ -71,10 +88,27 @@ export class TransitionScene extends Phaser.Scene {
                 wordWrap: { width: 600 },
             }).setOrigin(0.5).setAlpha(0);
 
+            const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
+            const tipText = this.add.text(cx, cy + 70, tip, {
+                fontFamily: '"Press Start 2P"',
+                fontSize: '7px',
+                color: Palette.TEAL,
+                align: 'center',
+                wordWrap: { width: 600 },
+            }).setOrigin(0.5).setAlpha(0);
+
             this.tweens.add({
                 targets: [title, sub],
                 alpha: 1,
                 duration: 500,
+            });
+
+            // Tip fades in slightly later
+            this.tweens.add({
+                targets: tipText,
+                alpha: 1,
+                duration: 500,
+                delay: 600,
             });
 
             this.time.delayedCall(Constants.TRANSITION_DURATION, () => this.proceed());
@@ -91,6 +125,8 @@ export class TransitionScene extends Phaser.Scene {
                 coffeesConsumed: this.coffeesConsumed,
                 enemiesEncountered: this.enemiesEncountered,
                 endless: this.endless,
+                staplerAmmo: this.staplerAmmo,
+                avatar: this.avatar,
             });
         });
     }

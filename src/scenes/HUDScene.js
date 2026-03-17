@@ -45,14 +45,20 @@ export class HUDScene extends Phaser.Scene {
             this.floorPips.push(pip);
         }
 
-        // Tokens + coffee count (bottom right)
-        this.tokenText = this.add.text(W - 100, H - 25, 'TOKENS: 0', {
+        // Stats (bottom right) — stacked
+        this.tokenText = this.add.text(W - 100, H - 32, 'TOKENS: 0', {
             fontFamily: '"Press Start 2P"',
             fontSize: '6px',
             color: Palette.YELLOW,
         });
 
-        this.coffeeText = this.add.text(W - 100, H - 13, 'COFFEE: 0', {
+        this.staplerText = this.add.text(W - 100, H - 22, 'STAPLER: 5', {
+            fontFamily: '"Press Start 2P"',
+            fontSize: '6px',
+            color: Palette.CAL_HDR,
+        });
+
+        this.coffeeText = this.add.text(W - 100, H - 12, 'COFFEE: 0', {
             fontFamily: '"Press Start 2P"',
             fontSize: '6px',
             color: Palette.LIQUID,
@@ -126,9 +132,10 @@ export class HUDScene extends Phaser.Scene {
             }
         }
 
-        // Tokens/coffee
+        // Tokens/coffee/stapler
         this.tokenText.setText(`TOKENS: ${data.tokens}`);
         this.coffeeText.setText(`COFFEE: ${data.coffeesConsumed || 0}`);
+        this.staplerText.setText(`STAPLER: ${data.staplerAmmo !== undefined ? data.staplerAmmo : 0}`);
 
         // Quota
         if (!data.elevatorUnlocked) {

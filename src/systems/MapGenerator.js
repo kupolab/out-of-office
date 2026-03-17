@@ -17,6 +17,8 @@ export class MapGenerator {
         this.vendingPos = null;
         this.enemySpawnZones = [];
         this.lootSpawnPoints = [];
+        this.plantPositions = [];
+        this.watercoolerPositions = [];
     }
 
     generate() {
@@ -179,6 +181,12 @@ export class MapGenerator {
 
     populateRooms() {
         const vendingRoomIdx = Math.floor(Math.random() * this.rooms.length);
+        let watercoolerPlaced = false;
+        // Track occupied decoration positions to prevent overlaps
+        const occupied = new Set();
+        const occupy = (x, y) => { occupied.add(`${x},${y}`); };
+        const isFree = (x, y) => !occupied.has(`${x},${y}`) && this.map[y][x] === Constants.TILE_FLOOR;
+        const isNearSpawn = (x, y, room, isSpawn) => isSpawn && Math.abs(x - room.cx) < 3 && Math.abs(y - room.cy) < 3;
 
         for (let i = 0; i < this.rooms.length; i++) {
             const room = this.rooms[i];
@@ -186,25 +194,70 @@ export class MapGenerator {
             const rw = room.x2 - room.x1;
             const rh = room.y2 - room.y1;
 
-            // Desks (2-4 per room, skip spawn room first desk area)
-            const deskCount = 2 + Math.floor(Math.random() * 3);
-            for (let d = 0; d < deskCount; d++) {
-                const dx = room.x1 + 1 + Math.floor(Math.random() * (rw - 2));
-                const dy = room.y1 + 1 + Math.floor(Math.random() * (rh - 2));
-                if (this.map[dy][dx] === Constants.TILE_FLOOR &&
-                    !(isSpawnRoom && Math.abs(dx - room.cx) < 3 && Math.abs(dy - room.cy) < 3)) {
-                    this.map[dy][dx] = Constants.TILE_DESK;
-                    this.deskPositions.push({ x: dx, y: dy, searched: false });
+            // Desks — placed in organized rows (every 3 tiles, centered in room)
+            if (rw >= 4 && rh >= 3) {
+                const rowCount = rh >= 6 ? 2 : 1;
+                for (let r = 0; r < rowCount; r++) {
+                    // Place desk rows in the middle band of the room, away from edges
+                    const dy = room.y1 + 2 + Math.floor((rh - 3) * (r + 1) / (rowCount + 1));
+                    // Start 2 tiles in from left edge, space every 3 tiles
+                    for (let dx = room.x1 + 2; dx < room.x2 - 2; dx += 3) {
+                        if (isFree(dx, dy) && !isNearSpawn(dx, dy, room, isSpawnRoom)) {
+                            this.map[dy][dx] = Constants.TILE_DESK;
+                            this.deskPositions.push({ x: dx, y: dy, searched: false });
+                            occupy(dx, dy);
+                            // Also reserve adjacent tiles so nothing crowds the desk
+                            occupy(dx - 1, dy);
+                            occupy(dx + 1, dy);
+                            occupy(dx, dy - 1);
+                            occupy(dx, dy + 1);
+                        }
+                    }
                 }
             }
 
-            // Vending machine (1 per floor)
+            // Vending machine (1 per floor) — placed against top-right wall
             if (i === vendingRoomIdx) {
-                const vx = room.x1 + 1;
+                const vx = room.x2 - 1;
                 const vy = room.y1 + 1;
-                if (this.map[vy][vx] === Constants.TILE_FLOOR) {
+                if (isFree(vx, vy)) {
                     this.map[vy][vx] = Constants.TILE_VENDING;
                     this.vendingPos = { x: vx, y: vy };
+                    occupy(vx, vy);
+                }
+            }
+
+            // Watercooler — against top wall, offset from corner
+            if (!watercoolerPlaced && i > 0 && Math.random() < 0.4) {
+                const wx = room.x1 + Math.floor(rw / 2);
+                const wy = room.y1 + 1;
+                if (isFree(wx, wy)) {
+                    this.watercoolerPositions.push({ x: wx, y: wy });
+                    occupy(wx, wy);
+                    watercoolerPlaced = true;
+                }
+            }
+
+            // Plants — in actual room corners only if free
+            const corners = [
+                { x: room.x1 + 1, y: room.y1 + 1 },
+                { x: room.x2 - 1, y: room.y1 + 1 },
+                { x: room.x1 + 1, y: room.y2 - 1 },
+                { x: room.x2 - 1, y: room.y2 - 1 },
+            ];
+            // Shuffle corners so placement varies
+            for (let j = corners.length - 1; j > 0; j--) {
+                const k = Math.floor(Math.random() * (j + 1));
+                [corners[j], corners[k]] = [corners[k], corners[j]];
+            }
+            let plantsPlaced = 0;
+            for (const corner of corners) {
+                if (plantsPlaced >= 2) break;
+                if (Math.random() < 0.45 && isFree(corner.x, corner.y) &&
+                    !isNearSpawn(corner.x, corner.y, room, isSpawnRoom)) {
+                    this.plantPositions.push({ x: corner.x, y: corner.y });
+                    occupy(corner.x, corner.y);
+                    plantsPlaced++;
                 }
             }
 
@@ -218,11 +271,12 @@ export class MapGenerator {
             }
 
             // Loot points in some rooms
-            if (Math.random() < 0.4 && !isSpawnRoom) {
-                this.lootSpawnPoints.push({
-                    x: room.x1 + 1 + Math.floor(Math.random() * (rw - 1)),
-                    y: room.y1 + 1 + Math.floor(Math.random() * (rh - 1))
-                });
+            if (Math.random() < 0.5 && !isSpawnRoom) {
+                const lx = room.x1 + 2 + Math.floor(Math.random() * Math.max(1, rw - 3));
+                const ly = room.y1 + 2 + Math.floor(Math.random() * Math.max(1, rh - 3));
+                if (isFree(lx, ly)) {
+                    this.lootSpawnPoints.push({ x: lx, y: ly });
+                }
             }
         }
     }
