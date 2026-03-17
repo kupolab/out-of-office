@@ -5,7 +5,7 @@ A browser-based 2D pixel art dungeon crawler set in the world's worst office. Na
 ## Play
 
 - **GitHub Pages**: [kupolab.github.io/out-of-office](https://kupolab.github.io/out-of-office)
-- **itch.io**: *Coming soon*
+- **itch.io**: [kupolab.itch.io/out-of-office](https://kupolab.itch.io/out-of-office)
 
 ## Controls
 
